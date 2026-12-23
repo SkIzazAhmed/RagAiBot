@@ -5,8 +5,8 @@ source pages, and comes with one matching diagram when there is one. Questions o
 
 Python, FastAPI, NumPy, a local embedding model, and any one of Ollama, Groq or Gemini for the answers.
 
-**[Watch the demo video (3 min)](https://github.com/SkIzazAhmed/RagAiBot/blob/main/demo/ai-tutor-demo.mp4)**: 20 questions
-answered or refused, filmed with the n8n version of this tutor.
+**[Watch the demo video (3 min)](https://drive.google.com/file/d/1YZ1j4IoAEl0rwnHmfjojpg2Jd2LTkc5_/view?usp=sharing)**: 20 questions
+answered or refused, filmed with the n8n version of this tutor. There is also a [copy in this repo](demo/ai-tutor-demo.mp4).
 
 This repo has two versions of the same tutor. The main one is the FastAPI app described here. The one in
 [`n8n/`](n8n/README.md) runs the same pipeline as a single n8n workflow.
