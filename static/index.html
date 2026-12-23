@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Tutor</title>
+<style>
+  :root {
+    --page: #f3f6f5; --card: #ffffff; --ink: #16302b; --soft: #5a6f6a; --line: #d5dfdc;
+    --accent: #0f6b5c; --accent-ink: #ffffff; --mine: #dcebe7; --bad: #a3311f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100dvh; display: flex; flex-direction: column;
+    background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, sans-serif;
+  }
+  header, footer { background: var(--card); padding: 14px 20px; }
+  header { border-bottom: 1px solid var(--line); }
+  footer { border-top: 1px solid var(--line); }
+  .row { max-width: 780px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  #status { flex: 1; min-width: 180px; color: var(--soft); font-size: .92rem; }
+  #status.bad { color: var(--bad); }
+  button, .pick {
+    font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 10px 16px; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  button:disabled, .pick.off { opacity: .45; cursor: not-allowed; }
+  :focus-visible, .pick:focus-within { outline: 3px solid #e0a526; outline-offset: 2px; }
+  .pick input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  main { flex: 1; overflow-y: auto; padding: 24px 20px; }
+  #log { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .msg { border-radius: 12px; padding: 12px 16px; max-width: 88%; overflow-wrap: anywhere; }
+  .msg p { margin: 0; white-space: pre-wrap; }
+  .me { align-self: flex-end; background: var(--mine); }
+  .tutor { align-self: flex-start; background: var(--card); border: 1px solid var(--line); }
+  .bad p { color: var(--bad); }
+  figure { margin: 12px 0 0; }
+  figure img { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--line); }
+  figcaption, details { color: var(--soft); font-size: .88rem; margin-top: 6px; }
+  summary { cursor: pointer; }
+  details blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); }
+  details blockquote b { display: block; color: var(--ink); }
+  #ideas { display: flex; gap: 8px; flex-wrap: wrap; }
+  #ideas button { background: var(--card); color: var(--accent); border: 1px solid var(--line); font-weight: 500; }
+  form { width: 100%; display: flex; gap: 10px; }
+  form input { flex: 1; min-width: 0; font: inherit; color: inherit; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
+</style>
+</head>
+<body>
+<header><div class="row">
+  <h1>AI Tutor</h1>
+  <span id="status" role="status">Upload a chapter PDF to start.</span>
+  <label class="pick" id="pick"><span id="picktext">Upload PDF</span><input type="file" id="file" accept="application/pdf,.pdf"></label>
+</div></header>
+
+<main><div id="log" aria-live="polite"></div></main>
+
+<footer><div class="row">
+  <form id="form">
+    <input id="q" aria-label="Your question" placeholder="Ask about the chapter" maxlength="500" autocomplete="off" disabled>
+    <button id="send" disabled>Send</button>
+  </form>
+</div></footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const IDEAS = ['How is sound produced by a school bell?', 'How do we produce voice?', 'What is an echo?'];
+let topicId = null, previousQuestion = null, busy = false;
+
+// Everything is inserted with textContent, never innerHTML: model output is untrusted text.
+function el(tag, props = {}, ...children) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...children);
+  return n;
+}
+function say(who, text) {
+  const n = el('div', { className: 'msg ' + who }, el('p', { textContent: text }));
+  $('log').append(n);
+  n.scrollIntoView({ block: 'end' });
+  return n;
+}
+function status(text, bad = false) { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; }
+function setBusy(on) {
+  busy = on;
+  $('q').disabled = $('send').disabled = on || !topicId;
+  $('file').disabled = on;
+  $('pick').classList.toggle('off', on);
+}
+async function call(url, options) {
+  let r;
+  try { r = await fetch(url, options); }
+  catch { throw new Error('The server is not reachable. Is it running?'); }
+  const body = await r.json().catch(() => ({}));
+  if (r.ok) return body;
+  throw new Error(typeof body.detail === 'string' ? body.detail : 'Please ask a question of 2 to 500 characters.');
+}
+
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  const before = $('status').textContent, form = new FormData();
+  form.append('file', file);
+  if (topicId) form.append('topicId', topicId);
+  setBusy(true);
+  status(`Reading ${file.name}…`);
+  try {
+    const first = !topicId, t = await call('/upload', { method: 'POST', body: form });
+    topicId = t.topicId;
+    status(`Ready: ${t.files.join(', ')} (${t.chunks} passages)`);
+    $('picktext').textContent = 'Add a chapter';
+    if (first) {
+      say('tutor', 'I have read the chapter. What would you like to understand?');
+      if (/sound/i.test(file.name)) $('log').append(el('div', { id: 'ideas' },
+        ...IDEAS.map(t => el('button', { type: 'button', textContent: t, onclick: () => ask(t) }))));
+    }
+  } catch (e) { status(e.message, true); if (topicId) setTimeout(() => status(before), 5000); }
+  $('file').value = '';
+  setBusy(false);
+  if (topicId) $('q').focus();
+};
+
+async function ask(question) {
+  if (busy || !topicId || !question.trim()) return;
+  $('ideas')?.remove();
+  say('me', question);
+  setBusy(true);
+  const box = say('tutor', 'Thinking…');
+  try {
+    const a = await call('/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicId, question, previousQuestion }),
+    });
+    box.replaceChildren(el('p', { textContent: a.answer }));
+    if (a.image) box.append(el('figure', {},
+      el('img', { src: a.image.url, alt: a.image.description, onload: () => box.scrollIntoView({ block: 'nearest' }) }),
+      el('figcaption', { textContent: a.image.title })));
+    if (a.sources.length) {
+      const pages = [...new Set(a.sources.flatMap(s => s.pages))].sort((x, y) => x - y);
+      box.append(el('details', {}, el('summary', { textContent: `From the chapter: PDF page ${pages.join(', ')}` }),
+        ...a.sources.map(s => el('blockquote', {}, el('b', { textContent: `${s.section} (page ${s.pages.join(', ')})` }), s.text))));
+      previousQuestion = question;
+    }
+  } catch (e) {
+    box.classList.add('bad');
+    box.replaceChildren(el('p', { textContent: e.message }));
+  }
+  setBusy(false);
+  $('q').focus();
+  box.scrollIntoView({ block: 'nearest' });
+}
+$('form').onsubmit = e => { e.preventDefault(); const q = $('q').value; $('q').value = ''; ask(q); };
+</script>
+</body>
+</html>
